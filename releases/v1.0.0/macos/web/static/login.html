@@ -1,0 +1,82 @@
+<!doctype html>
+<!-- login.html — صفحه‌ی ورود. عمومی (بدون نیاز به cookie). پس از ورود موفق، به مسیر
+     پارامتر ?next= (یا /) هدایت می‌شود. -->
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="/vendor/vazirmatn/Vazirmatn-Variable-font-face.css">
+
+  <title>ورود | فیکا پوز</title>
+  <script src="/vendor/tailwind.js"></script>
+  <style>
+    body { font-family: ui-rounded, Vazirmatn, system-ui, sans-serif; }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+  <main class="bg-white rounded-3xl shadow-xl p-8 w-full max-w-sm space-y-5">
+    <div class="text-center">
+      <h1 class="text-2xl font-black text-slate-800">فیکا پوز</h1>
+      <p class="text-sm text-slate-500 mt-1">برای ادامه وارد شوید</p>
+    </div>
+
+    <form id="loginForm" class="space-y-3" autocomplete="on">
+      <label class="block">
+        <span class="text-sm font-bold text-slate-600">نام کاربری</span>
+        <input id="username" name="username" type="text" autocomplete="username"
+               class="mt-1 w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
+               required>
+      </label>
+      <label class="block">
+        <span class="text-sm font-bold text-slate-600">رمز عبور</span>
+        <input id="password" name="password" type="password" autocomplete="current-password"
+               class="mt-1 w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
+               required>
+      </label>
+      <p id="err" class="text-sm text-rose-600 hidden"></p>
+      <button type="submit" id="submitBtn"
+              class="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white rounded-2xl py-3 font-black transition">
+        ورود
+      </button>
+    </form>
+
+    <p class="text-[11px] text-center text-slate-400">نام کاربری و رمز توسط مدیر سیستم تعریف می‌شود.</p>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const next = params.get('next') || '/';
+    const errEl = document.getElementById('err');
+    const btn = document.getElementById('submitBtn');
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'در حال ورود...';
+      try {
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+        const r = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'ورود ناموفق بود');
+        // کوکی session توسط سرور ست شد → هدایت بر اساس نقش. اگر next مشخص‌شده (deep link)
+        // باشد همان محترم شمرده می‌شود؛ در غیر این صورت مدیر به /admin.html و صندوق‌دار به /.
+        // نقش بک‌اند هم روی مسیر هدف اعمال می‌شود (صندوق‌دار به /admin.html نمی‌رسد).
+        const role = d.role;
+        const target = (next && next !== '/') ? next : (role === 'manager' ? '/admin.html' : '/');
+        location.href = target;
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'ورود';
+      }
+    });
+  </script>
+</body>
+</html>

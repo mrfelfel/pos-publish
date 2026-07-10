@@ -1,0 +1,201 @@
+<!-- mob.html -->
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>صندوق موبایل فیکا</title>
+  <style>
+    @font-face { font-family: 'Vazirmatn'; src: url('/vendor/vazirmatn/fonts/webfonts/Vazirmatn[wght].woff2') format('woff2-variations'); font-weight: 100 900; font-display: swap; }
+    @font-face { font-family: 'Material Symbols Outlined'; font-style: normal; font-weight: 400; src: url('/vendor/material-icons/MaterialSymbolsOutlined.ttf') format('truetype'); }
+    .material-symbols-outlined { font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal; font-size: 24px; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; word-wrap: normal; direction: ltr; vertical-align: middle; -webkit-font-smoothing: antialiased; }
+    body { font-family: Vazirmatn, system-ui, sans-serif; }
+    [x-cloak] { display: none !important; }
+    .tap { touch-action: manipulation; }
+  </style>
+  <script src="/full.bundle.js"></script>
+  <link rel="stylesheet" href="/pos.css">
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900" x-data="posApp()" x-init="mode = 'cashier'; init()" @keydown.window="handleKeydown($event)">
+  <div id="appNav"></div>
+  <script>
+    document.addEventListener('alpine:initialized', () => {
+      const el = document.querySelector('[x-data]');
+      const data = el._x_dataStack[0];
+      fikaNav.init(document.getElementById('appNav'), {
+        title: 'صندوق موبایل',
+        get connected() { return data.connected; },
+        get subtitle() { return data.connected ? 'آنلاین' : 'در حال اتصال...'; },
+        pages: [
+          { label: 'صندوق دسکتاپ', href: '/pos.html', icon: 'point_of_sale' },
+          { label: 'مدیریت', href: '/admin.html', icon: 'settings' },
+          { label: 'حسابداری', href: '/accounts.html', icon: 'account_balance' },
+        ],
+        tabs: [],
+        actionsHTML: '<button onclick="document.querySelector(\'[x-data]\')._x_dataStack[0].newInvoice()" class="tap w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center"><span class="material-symbols-outlined">add</span></button>',
+      });
+      let lastConn = data.connected;
+      setInterval(() => {
+        if (data.connected !== lastConn) {
+          lastConn = data.connected;
+          fikaNav.update({ connected: data.connected });
+        }
+      }, 500);
+    });
+  </script>
+  <main class="flex flex-col" style="height: calc(100dvh - 4rem);">
+    <nav class="bg-white/95 backdrop-blur border-b border-slate-200 px-2 py-2 flex gap-2 overflow-x-auto">
+        <template x-for="invoice in invoices" :key="invoice.id">
+          <button @click="activeInvoiceId = invoice.id" class="tap shrink-0 min-w-40 rounded-2xl px-3 py-2 text-right border" :class="Number(activeInvoiceId) === invoice.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 border-slate-200'">
+            <div class="flex justify-between gap-2 text-sm font-black">
+              <span class="truncate" x-text="invoiceTitle(invoice)"></span>
+              <span class="shrink-0" x-text="formatPrice(invoiceTotal(invoice))"></span>
+            </div>
+            <div class="text-[11px] opacity-70 mt-1" x-text="invoiceDate(invoice)"></div>
+          </button>
+        </template>
+      </nav>
+
+    <section class="bg-white border-b border-slate-200 p-2 flex gap-2 overflow-x-auto">
+      <template x-for="category in categories" :key="category.id">
+        <button @click="activeCategory = category.id" class="tap shrink-0 rounded-2xl px-4 py-2 text-sm font-black" :class="activeCategory === category.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'" x-text="category.name"></button>
+      </template>
+    </section>
+
+    <!-- جستجوی کالا بر اساس نام (سراسری، مستقل از دسته) -->
+    <section class="bg-white border-b border-slate-200 p-2 shrink-0">
+      <div class="relative">
+        <input x-model="searchQuery" type="search" inputmode="search" autocomplete="off" class="w-full bg-slate-100 rounded-2xl px-4 py-2 font-black outline-none" placeholder="جستجوی کالا...">
+        <button x-show="searchQuery" @click="clearSearch()" class="tap absolute inset-y-0 left-2 my-auto text-slate-400 font-black"><span class="material-symbols-outlined text-xl">close</span></button>
+      </div>
+    </section>
+
+    <!-- === SECTION CHANGED === -->
+    <section class="flex-1 overflow-y-auto p-2 space-y-2">
+      <template x-for="product in productsForActiveCategory()" :key="product.id">
+        <div class="w-full rounded-2xl border p-3 flex items-center justify-between gap-3 text-right" 
+             :class="getItemQty(product.id) > 0 ? 'bg-blue-50 border-blue-300' : 'bg-white border-slate-200'">
+          <div class="min-w-0">
+            <div class="font-black truncate" x-text="product.name"></div>
+            <div class="text-sm text-blue-600 font-bold mt-1" x-text="formatPrice(product.price)"></div>
+          </div>
+          <div class="shrink-0">
+            <!-- Show + button if item is not in cart -->
+            <template x-if="getItemQty(product.id) === 0">
+              <button @click="addToInvoice(product)" :disabled="!product.available" class="tap w-9 h-9 rounded-xl bg-slate-100 disabled:opacity-40 flex items-center justify-center font-black">+</button>
+            </template>
+            <!-- Show quantity controls if item is in cart -->
+            <template x-if="getItemQty(product.id) > 0">
+              <div class="flex items-center gap-2">
+                <button @click="needsVariantSheet(product) ? decProduct(product) : changeQty(product.id, -1)" class="tap w-9 h-9 rounded-xl bg-slate-200 font-black">-</button>
+                <span class="w-7 text-center font-black" x-text="getItemQty(product.id)"></span>
+                <button @click="addToInvoice(product)" class="tap w-9 h-9 rounded-xl bg-slate-200 font-black">+</button>
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+    </section>
+    <!-- === END SECTION CHANGED === -->
+
+    <!-- === FOOTER CHANGED === -->
+    <footer class="bg-white border-t border-slate-200 p-3 space-y-3">
+      <button @click="showCart = true" class="tap w-full rounded-2xl bg-slate-100 px-4 py-3 flex items-center justify-between font-black">
+        <span x-text="cart().length ? cart().reduce((sum, item) => sum + item.qty, 0) + ' آیتم در فاکتور' : 'فاکتور خالی'"></span>
+        <span class="text-blue-600" x-text="formatPrice(total())"></span>
+      </button>
+      <div>
+        <button @click="holdAndNewInvoice()" :disabled="cart().length === 0" class="tap w-full bg-slate-900 disabled:bg-slate-300 text-white rounded-2xl py-4 font-black">ذخیره موقت و فاکتور جدید</button>
+      </div>
+    </footer>
+    <!-- === END FOOTER CHANGED === -->
+  </main>
+
+  <!-- === CART DIALOG (NO CHANGE) === -->
+  <div x-show="showCart" x-cloak class="fixed inset-0 z-40 bg-black/40 flex items-end">
+    <section @click.outside="showCart = false" class="w-full max-h-[82vh] bg-white rounded-t-3xl flex flex-col">
+      <header class="p-4 border-b flex items-center justify-between">
+        <h2 class="font-black" x-text="invoiceTitle(activeInvoice())"></h2>
+        <button @click="showCart = false" class="text-slate-500 text-xl"><span class="material-symbols-outlined text-xl">close</span></button>
+      </header>
+      <div class="flex-1 overflow-y-auto p-3">
+        <template x-if="cart().length === 0">
+          <div class="py-12 text-center text-slate-400">هنوز آیتمی انتخاب نشده.</div>
+        </template>
+        <template x-for="item in cart()" :key="item.key || item.id">
+          <div class="border rounded-2xl p-3 mb-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-bold truncate" x-text="item.name"></div>
+              <div class="text-sm text-slate-500" x-text="formatPrice(item.price)"></div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button @click="changeQty(item.key || item.id, -1)" class="tap w-9 h-9 rounded-xl bg-slate-100 font-black">-</button>
+              <input type="number" min="0" step="any" inputmode="decimal" dir="ltr"
+                     class="w-16 text-center font-black bg-slate-100 rounded-xl py-1 outline-none"
+                     :value="item.qty" @change="setItemQty(item.key || item.id, $event.target.value)">
+              <span class="text-xs text-slate-400 whitespace-nowrap" x-text="unitLabel(item)"></span>
+              <button @click="changeQty(item.key || item.id, 1)" class="tap w-9 h-9 rounded-xl bg-slate-100 font-black">+</button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+  </div>
+  
+  <!-- Customer Dialog is now removed from here -->
+
+  <!-- === VARIANT/ADDON BOTTOM SHEET === -->
+  <div x-show="variantSheet" x-cloak x-transition.opacity class="fixed inset-0 z-50 bg-black/50 flex items-end justify-center" @click.outside="cancelVariant()">
+    <section class="w-full bg-white rounded-t-3xl p-4 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-black" x-text="variantSheet ? variantSheet.name : ''"></h2>
+        <button @click="cancelVariant()" class="text-slate-500 text-xl"><span class="material-symbols-outlined text-xl">close</span></button>
+      </div>
+
+      <template x-if="variantSheet && variantSheet.variants && variantSheet.variants.length">
+        <div>
+          <div class="text-xs font-bold text-slate-500 mb-2">نوع</div>
+          <div class="flex flex-wrap gap-2">
+            <template x-for="v in variantSheet.variants" :key="v.id">
+              <button @click="variantSelection.variantId = v.id" :disabled="!variantAvailable(variantSheet, v)" class="tap rounded-2xl px-4 py-2 font-bold border disabled:opacity-40 disabled:cursor-not-allowed" :class="variantSelection.variantId === v.id ? 'bg-blue-600 text-white border-blue-600' : (variantAvailable(variantSheet, v) ? 'bg-slate-100 border-slate-200' : 'bg-rose-50 border-rose-200 text-rose-400')">
+                <span x-text="v.label"></span>
+                <span class="text-xs block opacity-80" x-text="formatPrice(v.price)"></span>
+                <span x-show="v.stock > 0" class="text-[10px] block opacity-70" x-text="'موجودی ' + v.stock.toLocaleString('fa-IR')"></span>
+                <span x-show="!variantAvailable(variantSheet, v)" class="text-[10px] block text-rose-500">ناموجود</span>
+              </button>
+            </template>
+          </div>
+        </div>
+      </template>
+
+      <template x-if="variantSheet && variantSheet.addons && variantSheet.addons.length">
+        <div>
+          <div class="text-xs font-bold text-slate-500 mb-2">افزودنی</div>
+          <div class="flex flex-wrap gap-2">
+            <template x-for="a in variantSheet.addons" :key="a.id">
+              <button @click="toggleAddon(a.id)" class="tap rounded-2xl px-4 py-2 font-bold border" :class="isAddonSelected(a.id) ? 'bg-amber-500 text-white border-amber-500' : 'bg-slate-100 border-slate-200'">
+                <span x-text="a.label"></span>
+                <span class="text-xs block opacity-80" x-text="'+' + formatPrice(a.price)"></span>
+              </button>
+            </template>
+          </div>
+        </div>
+      </template>
+
+      <div class="flex items-center justify-between pt-2 border-t border-slate-200">
+        <div>
+          <div class="text-xs text-slate-500">قیمت انتخاب</div>
+          <div class="font-black text-blue-600" x-text="formatPrice(variantSheetPrice())"></div>
+        </div>
+        <div class="flex gap-2">
+          <button @click="cancelVariant()" class="tap bg-slate-100 rounded-2xl px-5 py-3 font-black">انصراف</button>
+          <button @click="confirmVariant()" class="tap bg-blue-600 text-white rounded-2xl px-5 py-3 font-black">افزودن</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <!-- === END VARIANT SHEET === -->
+
+  <div x-show="toast" x-cloak class="fixed bottom-4 left-4 right-4 z-[60] bg-slate-900 text-white rounded-2xl px-4 py-3 shadow-2xl font-bold" x-text="toast"></div>
+</body>
+</html>

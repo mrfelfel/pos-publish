@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>فیکا POS</title>
+  <link rel="stylesheet" href="/vendor/vazirmatn/Vazirmatn-Variable-font-face.css">
+  <script src="/vendor/tailwind.js"></script>
+  <link rel="stylesheet" href="/vendor/material-icons/material-icons.css">
+  <script src="/components/nav.js"></script>
+  <style>
+    body { font-family: Vazirmatn !important; }
+  </style>
+</head>
+<body class="bg-slate-100 min-h-screen font-sans">
+  <div id="appNav"></div>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      fikaNav.init(document.getElementById('appNav'), {
+        title: 'فیکا پوز',
+        subtitle: 'نرم‌افزار صندوق فروش',
+        pages: [
+          { label: 'صندوق فروش', href: '/pos.html', icon: 'point_of_sale' },
+          { label: 'موبایل', href: '/mob.html', icon: 'smartphone' },
+          { label: 'مدیریت', href: '/admin.html', icon: 'settings' },
+        ],
+      });
+    });
+  </script>
+
+  <main class="max-w-2xl mx-auto mt-12 px-4 space-y-6">
+    <div class="text-center space-y-2">
+      <h2 class="text-3xl font-black text-slate-800">به فیکا خوش آمدید</h2>
+      <p class="text-slate-500">صندوق سریع کافه با سفارش‌های باز، رسیدها و سینک بلادرنگ</p>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <a href="/pos.html" class="group bg-white rounded-3xl border border-slate-200 p-6 text-center hover:border-blue-400 hover:shadow-md transition-all">
+        <div class="w-14 h-14 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3 group-hover:bg-blue-600 group-hover:text-white transition-colors"><span class="material-symbols-outlined text-2xl">point_of_sale</span></div>
+        <div class="font-black text-slate-800 mb-1">صندوق فروش</div>
+        <div class="text-xs text-slate-500">پوز دسکتاپ و تبلت</div>
+      </a>
+      <a href="/mob.html" class="group bg-white rounded-3xl border border-slate-200 p-6 text-center hover:border-emerald-400 hover:shadow-md transition-all">
+        <div class="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3 group-hover:bg-emerald-600 group-hover:text-white transition-colors"><span class="material-symbols-outlined text-2xl">smartphone</span></div>
+        <div class="font-black text-slate-800 mb-1">صندوق موبایل</div>
+        <div class="text-xs text-slate-500">نسخه موبایل بهینه</div>
+      </a>
+      <a href="/admin.html" class="group bg-white rounded-3xl border border-slate-200 p-6 text-center hover:border-violet-400 hover:shadow-md transition-all">
+        <div class="w-14 h-14 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center mx-auto mb-3 group-hover:bg-violet-600 group-hover:text-white transition-colors"><span class="material-symbols-outlined text-2xl">settings</span></div>
+        <div class="font-black text-slate-800 mb-1">مدیریت</div>
+        <div class="text-xs text-slate-500">منو، مشتری‌ها و تنظیمات</div>
+      </a>
+    </div>
+  </main>
+</body>
+</html>

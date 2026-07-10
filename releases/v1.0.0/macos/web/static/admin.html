@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>مدیریت فیکا POS</title>
+  <script src="/vendor/tailwind.js"></script>
+  <link rel="stylesheet" href="/vendor/material-icons/material-icons.css">
+
+  <link rel="stylesheet" href="/vendor/vazirmatn/Vazirmatn-Variable-font-face.css">
+  <!-- ماژول‌های مدیریت (الگوی مشابه app/* صندوق) -->
+  <script src="/app/common.js"></script>
+  <script src="/admin/base.js"></script>
+  <script src="/admin/products.js"></script>
+  <script src="/admin/categories.js"></script>
+  <script src="/admin/customers.js"></script>
+  <script src="/admin/orders.js"></script>
+  <script src="/admin/users.js"></script>
+  <script src="/admin/logs.js"></script>
+  <script src="/admin/sync.js"></script>
+  <script src="/admin/settings.js"></script>
+  <script defer src="/admin/admin.js"></script>
+  <script defer src="/vendor/alpine.js"></script>
+  <script src="/components/nav.js"></script>
+  <script src="/components/datepicker.js"></script>
+  <style>
+    body { font-family: ui-rounded, Vazirmatn, system-ui, sans-serif; }
+    [x-cloak] { display: none !important; }
+  </style>
+</head>
+<body class="h-screen overflow-hidden bg-slate-100 text-slate-800" x-data="adminApp()" x-init="init()">
+  <div id="appNav"></div>
+  <script>
+    document.addEventListener('alpine:initialized', () => {
+      const el = document.querySelector('[x-data]');
+      const data = el._x_dataStack[0];
+      fikaNav.init(document.getElementById('appNav'), {
+        title: 'مدیریت فیکا',
+        get connected() { return data.connected; },
+        get subtitle() { return data.connected ? 'WebSocket متصل' : 'آفلاین'; },
+        pages: [
+          { label: 'صندوق فروش', href: '/pos.html', icon: 'point_of_sale' },
+          { label: 'موبایل', href: '/mob.html', icon: 'smartphone' },
+          { label: 'حسابداری', href: '/accounts.html', icon: 'account_balance' },
+        ],
+        tabs: [
+          { id: 'dashboard', label: 'داشبورد', color: 'slate' },
+          { id: 'products', label: 'کالاها', color: 'blue' },
+          { id: 'categories', label: 'دسته‌بندی‌ها', color: 'indigo' },
+          { id: 'customers', label: 'مشتری‌ها', color: 'emerald' },
+          { id: 'orders', label: 'سفارش‌ها', color: 'teal' },
+          { id: 'users', label: 'کاربران', color: 'violet' },
+          { id: 'logs', label: 'رویدادها', color: 'rose' },
+          { id: 'sync', label: 'سینک', color: 'amber' },
+          { id: 'settings', label: 'تنظیمات', color: 'slate' },
+        ],
+        get activeTab() { return data.tab; },
+        actionsHTML: '<button onclick="document.querySelector(\'[x-data]\')._x_dataStack[0].syncAll()" class="bg-blue-600 text-white rounded-2xl px-4 py-2 text-sm font-bold">سینک</button><button onclick="document.querySelector(\'[x-data]\')._x_dataStack[0].logout()" class="bg-slate-200 text-slate-700 rounded-2xl px-3 py-2 text-sm font-bold">خروج</button>',
+        onTabChange(id) {
+          data.tab = id;
+          if (id === 'users' && data.loadUsers) data.loadUsers();
+          if (id === 'logs' && data.initLogsTab) data.initLogsTab();
+          if (id === 'sync' && data.loadSyncer) data.loadSyncer();
+          if (id === 'settings' && data.loadSettings) data.loadSettings();
+        },
+      });
+      let lastConn = data.connected;
+      setInterval(() => {
+        if (data.connected !== lastConn) {
+          lastConn = data.connected;
+          fikaNav.update({ connected: data.connected });
+        }
+      }, 500);
+    });
+  </script>
+
+  <main class="h-[calc(100vh-4rem)] overflow-y-auto p-4">
+    <div class="text-sm text-slate-500 mb-3" x-text="statusText"></div>
+
+    <!-- === داشبورد === -->
+    <section x-show="tab === 'dashboard'" class="space-y-4">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-white rounded-3xl border p-5"><div class="text-sm text-slate-500">سفارش‌های باز</div><div class="text-3xl font-black" x-text="invoices.length"></div></div>
+        <div class="bg-white rounded-3xl border p-5"><div class="text-sm text-slate-500">سفارش‌ها</div><div class="text-3xl font-black" x-text="orders.length"></div></div>
+        <div class="bg-white rounded-3xl border p-5"><div class="text-sm text-slate-500">مشتری‌ها</div><div class="text-3xl font-black" x-text="customers.length"></div></div>
+        <div class="bg-white rounded-3xl border p-5"><div class="text-sm text-slate-500">فروش امروز</div><div class="text-xl font-black text-blue-600" x-text="formatPrice(todaySales())"></div></div>
+      </div>
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <div class="bg-white rounded-3xl border p-4">
+          <h2 class="font-black mb-3">سفارش‌های باز روی شبکه</h2>
+          <template x-for="invoice in invoices" :key="invoice.id">
+            <div class="border rounded-2xl p-3 mb-2">
+              <div class="flex justify-between font-bold"><span x-text="invoiceTitle(invoice)"></span><span x-text="formatPrice(invoiceTotal(invoice))"></span></div>
+              <div class="text-sm text-slate-500 mt-1" x-text="customerLine(invoice) + ' • ' + paymentLabel(invoice.payment_type) + ' • ' + sourceLabel(invoice.source)"></div>
+            </div>
+          </template>
+        </div>
+        <div class="bg-white rounded-3xl border p-4">
+          <h2 class="font-black mb-3">آخرین سفارش‌ها</h2>
+          <template x-for="order in orders.slice(0, 12)" :key="order.id">
+            <div class="border rounded-2xl p-3 mb-2">
+              <div class="flex justify-between font-bold"><span x-text="'سفارش #' + order.id"></span><span x-text="formatPrice(order.total)"></span></div>
+              <div class="text-sm text-slate-500 mt-1" x-text="customerLine(order) + ' • ' + paymentLabel(order.payment_type) + ' • ' + statusLabel(order.status)"></div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </section>
+
+    <!-- === کالاها === -->
+    <section x-show="tab === 'products'" class="grid grid-cols-1 lg:grid-cols-[18rem_1fr] gap-4">
+      <aside class="bg-white border rounded-3xl overflow-y-auto p-3 lg:max-h-[calc(100vh-9rem)]">
+        <input x-model="query" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none mb-3" placeholder="جستجوی محصول">
+        <button @click="activeCategory = null" class="w-full text-right rounded-2xl px-4 py-3 mb-2 font-bold" :class="activeCategory === null ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'">همه محصولات</button>
+        <template x-for="category in categories" :key="category.id">
+          <button @click="activeCategory = category.id" class="w-full flex items-center justify-between gap-2 text-right rounded-2xl px-4 py-3 mb-2 font-bold" :class="activeCategory === category.id ? 'bg-blue-600 text-white' : 'hover:bg-slate-100'">
+            <span x-text="category.name"></span>
+            <span x-show="category.local" class="text-[10px] rounded-md px-1.5 py-0.5" :class="activeCategory === category.id ? 'bg-white/20' : 'bg-amber-100 text-amber-700'">محلی</span>
+          </button>
+        </template>
+      </aside>
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div class="text-sm text-slate-500">برای افزودن کالای جدید، موجودی و قیمت‌ها را اینجا تعریف کنید (به‌صورت محلی ذخیره و در صف ارسال به منوی خارجی می‌رود).</div>
+          <button @click="openNewProduct()" class="shrink-0 tap bg-blue-600 text-white rounded-2xl px-5 py-3 font-black">+ افزودن کالا</button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          <template x-for="product in filteredProducts()" :key="product.id">
+            <article class="bg-white rounded-3xl border p-4 shadow-sm">
+              <div class="flex justify-between gap-3 mb-3">
+                <div class="min-w-0">
+                  <div class="font-black truncate" x-text="product.name"></div>
+                  <div class="text-xs text-slate-400 mt-1">کد: <span dir="ltr" x-text="product.id"></span></div>
+                </div>
+                <span class="shrink-0 rounded-xl px-3 py-1 text-xs font-bold" :class="product.available ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'" x-text="product.available ? 'موجود' : 'ناموجود'"></span>
+              </div>
+              <div class="font-mono text-left text-blue-600 font-black" x-text="formatPrice(product.price)"></div>
+              <template x-if="product.variants && product.variants.length">
+                <div class="mt-2 text-xs text-slate-500" x-text="product.variants.length + ' نوع قیمت: ' + product.variants.map(v => v.label + ' ' + formatPrice(v.price)).join('، ')"></div>
+              </template>
+              <template x-if="product.local_edited">
+                <div class="mt-2 inline-block bg-amber-100 text-amber-700 rounded-lg px-2 py-1 text-xs font-bold">ویرایش محلی</div>
+              </template>
+              <div class="flex gap-2 mt-3">
+                <button @click="editProduct(product)" class="tap flex-1 bg-slate-100 hover:bg-slate-200 rounded-2xl py-2 font-bold">ویرایش</button>
+                <button @click="deleteProduct(product)" class="tap flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-2xl py-2 font-bold">حذف</button>
+              </div>
+            </article>
+          </template>
+        </div>
+      </div>
+    </section>
+
+    <!-- === دسته‌بندی‌ها === -->
+    <section x-show="tab === 'categories'" class="bg-white rounded-3xl border p-4">
+      <div class="flex items-center justify-between gap-2 mb-4">
+        <input x-model="categoryQuery" class="bg-slate-100 rounded-2xl px-4 py-3 outline-none w-full max-w-md" placeholder="جستجوی دسته">
+        <button @click="openNewCategory()" class="shrink-0 tap bg-indigo-600 text-white rounded-2xl px-5 py-3 font-black">+ دسته‌ی جدید</button>
+      </div>
+      <p class="text-xs text-slate-400 mb-3">دسته‌های «محلی» را می‌توانید ویرایش/حذف کنید. ویرایش یک دسته‌ی خارجی، آن را به‌عنوان override محلی ذخیره می‌کند.</p>
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <template x-for="category in filteredCategories()" :key="category.id">
+          <article class="border rounded-2xl p-4">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-black" x-text="category.name"></div>
+              <span class="shrink-0 rounded-xl px-2 py-1 text-xs font-bold" :class="category.local ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'" x-text="category.local ? 'محلی' : 'خارجی'"></span>
+            </div>
+            <div class="text-xs text-slate-400 mt-1" x-show="category.icon" x-text="category.icon"></div>
+            <div class="text-xs text-slate-400 mt-1">شناسه: <span dir="ltr" x-text="category.id"></span></div>
+            <div class="flex gap-2 mt-3">
+              <button @click="openEditCategory(category)" class="tap flex-1 bg-slate-100 hover:bg-slate-200 rounded-2xl py-2 font-bold text-sm">ویرایش</button>
+              <button x-show="category.local" @click="deleteCategory(category)" class="tap flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-2xl py-2 font-bold text-sm">حذف</button>
+            </div>
+          </article>
+        </template>
+      </div>
+    </section>
+
+    <!-- === مشتری‌ها === -->
+    <section x-show="tab === 'customers'" class="bg-white rounded-3xl border p-4">
+      <div class="flex items-center justify-between gap-2 mb-4">
+        <input x-model="customerQuery" class="bg-slate-100 rounded-2xl px-4 py-3 outline-none w-full max-w-md" placeholder="جستجوی موبایل، کد اشتراک یا نام">
+        <button @click="openNewCustomer()" class="shrink-0 tap bg-emerald-600 text-white rounded-2xl px-5 py-3 font-black">+ مشتری جدید</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <template x-for="customer in filteredCustomers()" :key="customer.id">
+          <article class="border rounded-2xl p-4">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-black truncate" x-text="customer.name || 'مشتری بدون نام'"></div>
+              <span class="shrink-0 rounded-xl px-2 py-1 text-xs font-bold" :class="customer.type === 'company' ? 'bg-violet-100 text-violet-700' : 'bg-sky-100 text-sky-700'" x-text="customerTypeLabel(customer.type)"></span>
+            </div>
+            <div class="text-sm text-slate-500 mt-2">موبایل: <span dir="ltr" x-text="customer.phone || '-'"></span></div>
+            <div class="text-sm text-slate-500">کد اشتراک: <span dir="ltr" class="font-bold" x-text="customer.membership_code || '-'"></span></div>
+            <template x-if="customer.type === 'company'">
+              <div class="text-xs text-slate-500 mt-1 space-y-0.5">
+                <div x-show="customer.national_id">شناسه ملی: <span dir="ltr" x-text="customer.national_id"></span></div>
+                <div x-show="customer.economic_code">کد اقتصادی: <span dir="ltr" x-text="customer.economic_code"></span></div>
+              </div>
+            </template>
+            <template x-if="customer.address">
+              <div class="text-xs text-slate-500 mt-1">آدرس: <span x-text="customer.address"></span></div>
+            </template>
+            <div class="text-xs text-slate-400 mt-2" x-text="lastVisit(customer)"></div>
+            <div class="flex gap-2 mt-3">
+              <button @click="openEditCustomer(customer)" class="tap flex-1 bg-slate-100 hover:bg-slate-200 rounded-2xl py-2 font-bold text-sm">ویرایش</button>
+              <button @click="deleteCustomer(customer)" class="tap flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-2xl py-2 font-bold text-sm">حذف</button>
+            </div>
+          </article>
+        </template>
+      </div>
+    </section>
+
+    <!-- === سفارش‌ها (بر اساس روز + صفحه‌بندی) === -->
+    <section x-show="tab === 'orders'" class="space-y-4">
+      <!-- نوار تاریخ + خلاصه‌ی روز -->
+      <div class="bg-white rounded-3xl border p-4 flex items-center gap-2 flex-wrap">
+        <button @click="ordersPrevDay()" class="tap w-9 h-9 rounded-xl bg-slate-100 font-black">›</button>
+        <button @click="ordersGoToday()" class="tap rounded-xl bg-slate-900 text-white px-3 h-9 font-bold text-sm">امروز</button>
+        <button @click="ordersNextDay()" class="tap w-9 h-9 rounded-xl bg-slate-100 font-black">‹</button>
+        <button @click="datePicker.target='orders'; document.getElementById('adminDatePicker').open(ordersYMD())" class="tap flex-1 min-w-0 flex items-center justify-between gap-2 rounded-xl bg-slate-100 px-3 h-9">
+          <span class="text-sm font-bold text-slate-700 truncate" x-text="ordersDayLabel()"></span>
+          <span class="text-xs text-slate-400 shrink-0">تقویم ▾</span>
+        </button>
+        <div class="text-xs text-slate-500">
+          <span class="font-bold text-teal-600" x-text="formatPrice(ordersDayTotal())"></span>
+          · <span x-text="ordersDayCount()"></span> سفارش
+        </div>
+      </div>
+
+      <!-- روز بدون سفارش -->
+      <div x-show="ordersDayCount() === 0" class="bg-white rounded-3xl border p-10 text-center text-slate-400">سفارشی برای این روز ثبت نشده است.</div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <template x-for="order in ordersFiltered()" :key="order.id">
+          <article class="bg-white rounded-3xl border p-4 shadow-sm">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="min-w-0">
+                <div class="font-black truncate">سفارش #<span x-text="order.id"></span></div>
+                <div class="text-xs text-slate-400 mt-0.5" x-text="orderDate(order)"></div>
+              </div>
+              <span class="shrink-0 rounded-xl px-2 py-1 text-xs font-bold" :class="order.status === 'cancelled' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'" x-text="statusLabel(order.status)"></span>
+            </div>
+            <div class="text-sm font-bold text-slate-800" x-text="customerLine(order)"></div>
+            <div class="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-2">
+              <span x-show="orderPhone(order)" dir="ltr" x-text="orderPhone(order)"></span>
+              <span>• <span x-text="paymentLabel(order.payment_type)"></span></span>
+            </div>
+            <div x-show="customerAddressFor(order)" class="text-xs text-slate-500 mt-1"><span class="font-bold">آدرس:</span> <span x-text="customerAddressFor(order)"></span></div>
+            <!-- خلاصه‌ی پرداخت + مجموع -->
+            <div class="mt-2 pt-2 border-t border-slate-100 text-xs space-y-1">
+              <template x-for="row in paymentBreakdown(order)" :key="row.label">
+                <div class="flex justify-between"><span x-text="row.label"></span><span :class="row.cls" x-text="formatPrice(row.amount)"></span></div>
+              </template>
+            </div>
+            <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-200">
+              <span class="font-black text-blue-600" x-text="formatPrice(order.total)"></span>
+              <button @click="openOrderDetail(order)" class="tap text-xs text-blue-600 font-bold">جزئیات</button>
+            </div>
+          </article>
+        </template>
+      </div>
+
+      <!-- صفحه‌بندی -->
+      <div class="flex items-center justify-center gap-2 text-sm">
+        <button @click="ordersPrevPage()" :disabled="ordersPage <= 1" class="tap w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-40 font-black">›</button>
+        <span class="text-xs text-slate-500 tabular-nums" x-text="'صفحه ' + ordersPage + ' از ' + ordersPageCount()"></span>
+        <button @click="ordersNextPage()" :disabled="ordersPage >= ordersPageCount()" class="tap w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-40 font-black">‹</button>
+      </div>
+    </section>
+
+    <!-- === کاربران (مدیر/صندوق‌دار) === -->
+    <section x-show="tab === 'users'" class="space-y-4">
+      <div class="bg-white rounded-3xl border p-4 flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h2 class="font-black">کاربران سیستم</h2>
+          <p class="text-xs text-slate-500 mt-1">مدیر و صندوق‌دارها. مدیر یک‌بار از config/bootstrap ساخته می‌شود؛ صندوق‌دارهای دیگر را اینجا اضافه کنید.</p>
+        </div>
+        <button @click="openNewUser()" class="tap bg-violet-600 text-white rounded-2xl px-5 py-3 font-black">+ کاربر جدید</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <template x-for="user in users" :key="user.id">
+          <article class="bg-white rounded-3xl border p-4 shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-black truncate" x-text="user.username"></div>
+                <div class="text-xs text-slate-400 mt-0.5">شناسه: <span dir="ltr" x-text="user.id"></span></div>
+              </div>
+              <span class="shrink-0 rounded-xl px-2 py-1 text-xs font-bold"
+                    :class="user.role === 'manager' ? 'bg-slate-800 text-white' : 'bg-violet-100 text-violet-700'"
+                    x-text="roleBadge(user.role)"></span>
+            </div>
+            <div class="flex gap-2 mt-3">
+              <button @click="deleteUser(user)" class="tap flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-2xl py-2 font-bold text-sm">حذف</button>
+            </div>
+          </article>
+        </template>
+        <div x-show="users.length === 0" class="col-span-full bg-white rounded-3xl border p-10 text-center text-slate-400">کاربری ثبت نشده است.</div>
+      </div>
+    </section>
+
+    <!-- === رویدادها (audit log) === -->
+    <section x-show="tab === 'logs'" class="space-y-4">
+      <!-- نوار فیلتر تاریخ + تعداد -->
+      <div class="bg-white rounded-3xl border p-4 flex items-center gap-2 flex-wrap">
+        <span class="text-sm font-bold text-slate-600">تاریخ:</span>
+        <input type="date" x-model="logsDate" @change="onLogsDateChange()" dir="ltr"
+               class="bg-slate-100 rounded-xl px-3 h-9 font-bold outline-none">
+        <button @click="clearLogsDate()" x-show="logsDate" class="tap text-xs text-slate-500 hover:text-rose-600 rounded-lg px-2 py-1">حذف فیلتر</button>
+        <div class="mr-auto text-xs text-slate-500">
+          <span class="font-bold text-rose-600" x-text="logsTotal"></span> رویداد
+        </div>
+      </div>
+
+      <div x-show="logs.length === 0" class="bg-white rounded-3xl border p-10 text-center text-slate-400">رویدادی برای این فیلتر ثبت نشده است.</div>
+
+      <!-- فهرست رویدادها -->
+      <div class="bg-white rounded-3xl border divide-y divide-slate-100">
+        <template x-for="entry in logs" :key="entry.id">
+          <div class="flex items-start gap-3 p-3">
+            <span class="shrink-0 mt-0.5 rounded-lg px-2 py-1 text-[11px] font-bold" :class="actionBadgeClass(entry.action)" x-text="actionLabel(entry.action)"></span>
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-bold text-slate-800" x-text="entry.description_fa"></div>
+              <div class="text-xs text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
+                <span x-text="logTime(entry)"></span>
+                <span x-show="entry.actor_username">· <span x-text="entry.actor_username"></span></span>
+              </div>
+            </div>
+            <span class="shrink-0 text-[10px] text-slate-300 font-mono" dir="ltr" x-text="'#' + entry.id"></span>
+          </div>
+        </template>
+      </div>
+
+      <!-- صفحه‌بندی -->
+      <div class="flex items-center justify-center gap-2 text-sm">
+        <button @click="logsPrevPage()" :disabled="logsPage <= 1" class="tap w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-40 font-black">›</button>
+        <span class="text-xs text-slate-500 tabular-nums" x-text="logsPages > 0 ? ('صفحه ' + logsPage + ' از ' + logsPages) : '—'"></span>
+        <button @click="logsNextPage()" :disabled="logsPage >= logsPages" class="tap w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-40 font-black">‹</button>
+      </div>
+    </section>
+
+    <!-- === سینک === -->
+    <section x-show="tab === 'sync'" class="max-w-2xl space-y-4">
+      <!-- انتخاب ماژول سینک -->
+      <div class="bg-white rounded-3xl border p-5">
+        <h2 class="font-black mb-1">ماژول همگام‌سازی</h2>
+        <p class="text-xs text-slate-500 mb-4">منبع دریافت منو و مقصد ارسال ویرایش‌ها. دیفالت: فیکا (zero).</p>
+        <div class="grid grid-cols-2 gap-3">
+          <template x-for="name in syncerAvailable" :key="name">
+            <button @click="selectSyncer(name)" :disabled="savingSyncer"
+              class="tap rounded-2xl p-4 text-right border-2"
+              :class="syncerActive === name ? 'border-amber-600 bg-amber-50' : 'border-slate-200 bg-slate-50'">
+              <div class="font-black" x-text="syncerBadge(name)"></div>
+              <div class="text-xs text-slate-500 mt-1">
+                <span x-show="name === 'zero'">دریافت: کامل · ارسال: mock (فعلاً فقط لاگ)</span>
+                <span x-show="name === 'woo'">دریافت + ارسال کامل (ووکامرس)</span>
+              </div>
+              <span x-show="syncerActive === name" class="inline-block mt-2 text-xs font-bold text-amber-700">● فعال</span>
+              <span x-show="name === 'woo' && !wooConfigured" class="inline-block mt-2 text-xs font-bold text-rose-500">نیازمند اعتبارنامه</span>
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <!-- اعتبارنامه‌ی ووکامرس -->
+      <div class="bg-white rounded-3xl border p-5">
+        <h2 class="font-black mb-1">اعتبارنامه‌ی WooCommerce</h2>
+        <p class="text-xs text-slate-500 mb-4">برای فعال‌سازی ماژول woo. secret خالی یعنی «بدون تغییر».</p>
+        <div class="space-y-3">
+          <label class="block">
+            <span class="text-xs text-slate-500">آدرس سایت (URL)</span>
+            <input x-model="wooDraft.url" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold" placeholder="https://shop.example.com">
+          </label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block">
+              <span class="text-xs text-slate-500">Consumer Key</span>
+              <input x-model="wooDraft.key" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold" placeholder="ck_...">
+            </label>
+            <label class="block">
+              <span class="text-xs text-slate-500">Consumer Secret</span>
+              <input x-model="wooDraft.secret" type="password" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold" placeholder="cs_...">
+            </label>
+          </div>
+          <button @click="saveWooConfig()" :disabled="savingSyncer" class="tap bg-amber-600 disabled:bg-slate-300 text-white rounded-2xl px-5 py-3 font-black" x-text="savingSyncer ? 'در حال ذخیره...' : 'ذخیره‌ی اعتبارنامه'"></button>
+        </div>
+      </div>
+
+      <!-- ارسال دستی ویرایش‌های محلی -->
+      <div class="bg-white rounded-3xl border p-5">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h2 class="font-black">ارسال ویرایش‌های محلی</h2>
+            <p class="text-xs text-slate-500 mt-1">
+              کالاهای ویرایش‌شده‌ی محلی در صف:
+              <span class="font-bold text-amber-700" x-text="localEditsCount"></span>
+              · ماژول فعال: <span class="font-bold" x-text="syncerBadge(syncerActive)"></span>
+            </p>
+          </div>
+          <button @click="pushEdits()" :disabled="pushingEdits" class="tap bg-blue-600 disabled:bg-slate-300 text-white rounded-2xl px-5 py-3 font-black" x-text="pushingEdits ? 'در حال ارسال...' : 'ارسال به سرور'"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- === تنظیمات: تونل معکوس === -->
+    <section x-show="tab === 'settings'" class="max-w-2xl space-y-4">
+      <div class="bg-white rounded-3xl border p-5 space-y-4">
+        <div>
+          <h2 class="font-black">دسترسی از راه دور (تونل معکوس)</h2>
+          <p class="text-xs text-slate-500 mt-1">
+            با فعال‌کردن تونل، این دستگاه از طریق یک آدرس عمومی (مثلاً pos1.rc0.ir) در دسترس قرار می‌گیرد.
+            کلید ارتباطی را در اینجا وارد و در فایل hosts.json سرور تونل، آن را به hostname نگاشت کنید.
+          </p>
+        </div>
+
+        <div x-show="!tunnelAvailable" class="text-sm text-rose-600 bg-rose-50 rounded-2xl p-3">
+          کلاینت تونل در این بیلد فعال نیست.
+        </div>
+
+        <div x-show="tunnelAvailable" class="space-y-4">
+          <label class="flex items-center justify-between bg-slate-50 rounded-2xl px-4 py-3 cursor-pointer">
+            <span class="font-bold">فعال‌سازی تونل</span>
+            <input type="checkbox" x-model="tunnelDraft.enabled" class="w-5 h-5">
+          </label>
+
+          <label class="block">
+            <span class="text-xs text-slate-500">آدرس سرور تونل</span>
+            <input x-model="tunnelDraft.server" dir="ltr" placeholder="wss://tunnel.rc0.ir" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+          </label>
+
+          <label class="block">
+            <span class="text-xs text-slate-500">کلید ارتباطی</span>
+            <input x-model="tunnelDraft.key" dir="ltr" placeholder="sjcdfvnhfbnvhfb" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+          </label>
+
+          <div class="flex items-center gap-3 flex-wrap">
+            <button @click="saveTunnel()" :disabled="savingTunnel" class="tap bg-slate-800 disabled:bg-slate-300 text-white rounded-2xl px-5 py-3 font-black" x-text="savingTunnel ? 'در حال ذخیره...' : 'ذخیره و اتصال'"></button>
+            <span class="text-sm font-bold" :class="tunnelConnected ? 'text-emerald-600' : 'text-slate-400'" x-text="tunnelConnected ? '● متصل' : '○ قطع'"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- پشتیبان‌گیری و بازیابی داده‌ها -->
+      <div class="bg-white rounded-3xl border p-5 space-y-4">
+        <div>
+          <h2 class="font-black">پشتیبان‌گیری و بازیابی</h2>
+          <p class="text-xs text-slate-500 mt-1">
+            یک نسخه‌ی پشتیبان از تمام داده‌ها (کالاها، دسته‌ها، سفارش‌ها، فاکتورها و مشتری‌ها)
+            دانلود کنید یا یک بک‌آپِ قبلی را بازگردانی کنید. <b class="text-rose-600">بازگردانی،
+            داده‌های فعلی را کاملاً جایگزین می‌کند.</b>
+          </p>
+        </div>
+
+        <div class="flex items-center gap-3 flex-wrap">
+          <a href="/api/backup" download class="tap bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl px-5 py-3 font-black">⬇ دانلود نسخه‌ی پشتیبان</a>
+        </div>
+
+        <div class="border-t pt-4 space-y-3">
+          <div class="font-bold text-sm">بازگردانی از فایل پشتیبان</div>
+          <label class="block">
+            <span class="text-xs text-slate-500">انتخاب فایل پشتیبان (.db)</span>
+            <input x-ref="restoreInput" type="file" accept=".db,.sqlite,application/octet-stream" @change="pickRestore($event)" class="w-full text-sm">
+          </label>
+          <div x-show="pendingFile" class="text-xs text-slate-600 bg-slate-50 rounded-2xl px-4 py-2" x-text="'فایل انتخاب‌شده: ' + (pendingFile ? pendingFile.name : '')"></div>
+          <div class="flex items-center gap-3 flex-wrap">
+            <button @click="doRestore()" :disabled="!pendingFile || restoring" class="tap bg-amber-600 disabled:bg-slate-300 text-white rounded-2xl px-5 py-3 font-black" x-text="restoring ? 'در حال بازیابی...' : '↺ بازگردانی داده‌ها'"></button>
+          </div>
+          <div x-show="restoreMsg" class="text-sm font-bold" :class="restoreErr ? 'text-rose-600' : 'text-emerald-600'" x-text="restoreMsg"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- === مودال: افزودن کالا === -->
+  <div x-show="showNewProduct" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" @click.outside="showNewProduct = false">
+    <section class="w-full max-w-lg bg-white rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h2 class="font-black">افزودن کالای جدید</h2>
+        <button @click="showNewProduct = false" class="text-slate-500 text-xl"><span class="material-symbols-outlined text-xl">close</span></button>
+      </div>
+
+      <label class="block">
+        <span class="text-xs text-slate-500">نام کالا</span>
+        <input x-model="draft.name" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold" placeholder="مثلاً لاته">
+      </label>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block">
+          <span class="text-xs text-slate-500">قیمت پایه (تومان)</span>
+          <input type="number" min="0" x-model.number="draft.price" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+        </label>
+        <label class="block">
+          <span class="text-xs text-slate-500">دسته</span>
+          <select x-model.number="draft.category" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+            <template x-for="category in categories" :key="category.id">
+              <option :value="category.id" x-text="category.name"></option>
+            </template>
+          </select>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="flex items-center gap-2">
+          <input type="checkbox" x-model="draft.available" class="w-5 h-5">
+          <span class="font-bold">موجود</span>
+        </label>
+        <label class="block">
+          <span class="text-xs text-slate-500">تعداد موجودی (۰ = نامحدود)</span>
+          <input type="number" min="0" x-model.number="draft.stock" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+        </label>
+      </div>
+
+      <label class="block">
+        <span class="text-xs text-slate-500">واحد (قیمت بر اساس یک واحد)</span>
+        <select x-model="draft.unit" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+          <template x-for="u in units" :key="u">
+            <option :value="u" x-text="u"></option>
+          </template>
+        </select>
+      </label>
+
+      <!-- variants -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-500">انواع قیمت (variant)</span>
+          <button @click="addDraftVariant()" class="text-blue-600 font-bold text-sm">+ ردیف</button>
+        </div>
+        <template x-for="(v, idx) in draft.variants" :key="idx">
+          <div class="bg-slate-50 rounded-2xl px-3 py-2 space-y-2">
+            <div class="flex items-center gap-2">
+              <input x-model="draft.variants[idx].label" class="flex-1 bg-white rounded-xl px-3 py-2 outline-none" placeholder="برچسب (مثلاً سینگل)">
+              <input type="number" min="0" x-model.number="draft.variants[idx].price" dir="ltr" class="w-28 bg-white rounded-xl px-3 py-2 outline-none font-bold" placeholder="قیمت">
+              <button @click="removeDraftVariant(idx)" class="text-rose-500 font-bold px-2"><span class="material-symbols-outlined text-xl">close</span></button>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <input type="number" min="0" x-model.number="draft.variants[idx].stock" dir="ltr" class="w-20 bg-white rounded-xl px-2 py-1.5 outline-none" placeholder="موجودی (۰=نامحدود)">
+              <select x-model="draft.variants[idx].unit" class="bg-white rounded-xl px-2 py-1.5 outline-none">
+                <template x-for="u in units" :key="u"><option x-bind:value="u" x-text="u"></option></template>
+              </select>
+              <label class="flex items-center gap-1 text-slate-600 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" x-model="draft.variants[idx].available" class="w-4 h-4">
+                <span>موجود</span>
+              </label>
+              <input x-model="draft.variants[idx].sku" dir="ltr" class="flex-1 min-w-0 bg-white rounded-xl px-2 py-1.5 outline-none font-mono text-[11px]" placeholder="SKU (اختیاری)">
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- addons -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-500">افزودنی‌ها (addon)</span>
+          <button @click="addDraftAddon()" class="text-blue-600 font-bold text-sm">+ ردیف</button>
+        </div>
+        <template x-for="(a, idx) in draft.addons" :key="'a'+idx">
+          <div class="flex items-center gap-2 bg-slate-50 rounded-2xl px-3 py-2">
+            <input x-model="draft.addons[idx].label" class="flex-1 bg-white rounded-xl px-3 py-2 outline-none" placeholder="برچسب (مثلاً وانیل)">
+            <input type="number" min="0" x-model.number="draft.addons[idx].price" dir="ltr" class="w-28 bg-white rounded-xl px-3 py-2 outline-none font-bold" placeholder="قیمت">
+            <button @click="removeDraftAddon(idx)" class="text-rose-500 font-bold px-2"><span class="material-symbols-outlined text-xl">close</span></button>
+          </div>
+        </template>
+        <p x-show="draft.addons.length === 0" class="text-xs text-slate-400">اختیاری: افزودنی‌های قابل‌انتخاب برای این کالا.</p>
+      </div>
+
+      <div class="flex gap-2 pt-2">
+        <button @click="showNewProduct = false" class="tap flex-1 bg-slate-100 rounded-2xl py-3 font-black">انصراف</button>
+        <button @click="saveNewProduct()" :disabled="saving" class="tap flex-1 bg-blue-600 disabled:bg-slate-300 text-white rounded-2xl py-3 font-black" x-text="saving ? 'در حال ذخیره...' : 'ذخیره کالا'"></button>
+      </div>
+    </section>
+  </div>
+
+  <!-- === مودال: ویرایش کالا === -->
+  <div x-show="editingProduct" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" @click.outside="editingProduct = null">
+    <section class="w-full max-w-lg bg-white rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto" x-show="editingProduct">
+      <div class="flex items-center justify-between">
+        <h2 class="font-black">ویرایش کالا</h2>
+        <button @click="editingProduct = null" class="text-slate-500 text-xl"><span class="material-symbols-outlined text-xl">close</span></button>
+      </div>
+
+      <label class="block">
+        <span class="text-xs text-slate-500">نام کالا</span>
+        <input x-model="edit.name" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+      </label>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block">
+          <span class="text-xs text-slate-500">قیمت پایه (تومان)</span>
+          <input type="number" min="0" x-model.number="edit.price" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+        </label>
+        <label class="block">
+          <span class="text-xs text-slate-500">دسته</span>
+          <select x-model.number="edit.category" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+            <template x-for="category in categories" :key="category.id">
+              <option :value="category.id" x-text="category.name"></option>
+            </template>
+          </select>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="flex items-center gap-2">
+          <input type="checkbox" x-model="edit.available" class="w-5 h-5">
+          <span class="font-bold">موجود</span>
+        </label>
+        <label class="block">
+          <span class="text-xs text-slate-500">تعداد موجودی (۰ = نامحدود)</span>
+          <input type="number" min="0" x-model.number="edit.stock" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+        </label>
+      </div>
+
+      <label class="block">
+        <span class="text-xs text-slate-500">واحد (قیمت بر اساس یک واحد)</span>
+        <select x-model="edit.unit" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+          <template x-for="u in units" :key="u">
+            <option :value="u" x-text="u"></option>
+          </template>
+        </select>
+      </label>
+
+      <!-- variants -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-500">انواع قیمت (variant)</span>
+          <button @click="addEditVariant()" class="text-blue-600 font-bold text-sm">+ ردیف</button>
+        </div>
+        <template x-for="(v, idx) in edit.variants" :key="idx">
+          <div class="bg-slate-50 rounded-2xl px-3 py-2 space-y-2">
+            <div class="flex items-center gap-2">
+              <input x-model="edit.variants[idx].label" class="flex-1 bg-white rounded-xl px-3 py-2 outline-none" placeholder="برچسب (مثلاً سینگل)">
+              <input type="number" min="0" x-model.number="edit.variants[idx].price" dir="ltr" class="w-28 bg-white rounded-xl px-3 py-2 outline-none font-bold" placeholder="قیمت">
+              <button @click="removeEditVariant(idx)" class="text-rose-500 font-bold px-2"><span class="material-symbols-outlined text-xl">close</span></button>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <input type="number" min="0" x-model.number="edit.variants[idx].stock" dir="ltr" class="w-20 bg-white rounded-xl px-2 py-1.5 outline-none" placeholder="موجودی (۰=نامحدود)">
+              <select x-model="edit.variants[idx].unit" class="bg-white rounded-xl px-2 py-1.5 outline-none">
+                <template x-for="u in units" :key="u"><option x-bind:value="u" x-text="u"></option></template>
+              </select>
+              <label class="flex items-center gap-1 text-slate-600 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" x-model="edit.variants[idx].available" class="w-4 h-4">
+                <span>موجود</span>
+              </label>
+              <input x-model="edit.variants[idx].sku" dir="ltr" class="flex-1 min-w-0 bg-white rounded-xl px-2 py-1.5 outline-none font-mono text-[11px]" placeholder="SKU (اختیاری)">
+            </div>
+          </div>
+        </template>
+        <p x-show="edit.variants.length === 0" class="text-xs text-slate-400">برای افزودن نوع قیمت، «+ ردیف» را بزنید.</p>
+      </div>
+
+      <!-- addons -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-500">افزودنی‌ها (addon)</span>
+          <button @click="addEditAddon()" class="text-blue-600 font-bold text-sm">+ ردیف</button>
+        </div>
+        <template x-for="(a, idx) in edit.addons" :key="'a'+idx">
+          <div class="flex items-center gap-2 bg-slate-50 rounded-2xl px-3 py-2">
+            <input x-model="edit.addons[idx].label" class="flex-1 bg-white rounded-xl px-3 py-2 outline-none" placeholder="برچسب (مثلاً وانیل)">
+            <input type="number" min="0" x-model.number="edit.addons[idx].price" dir="ltr" class="w-28 bg-white rounded-xl px-3 py-2 outline-none font-bold" placeholder="قیمت">
+            <button @click="removeEditAddon(idx)" class="text-rose-500 font-bold px-2"><span class="material-symbols-outlined text-xl">close</span></button>
+          </div>
+        </template>
+        <p x-show="edit.addons.length === 0" class="text-xs text-slate-400">اختیاری: افزودنی‌های قابل‌انتخاب برای این کالا.</p>
+      </div>
+
+      <div class="flex gap-2 pt-2">
+        <button @click="deleteProduct(editingProduct)" :disabled="saving" class="tap flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 disabled:bg-slate-200 rounded-2xl py-3 font-black">حذف کالا</button>
+        <button @click="editingProduct = null" class="tap flex-1 bg-slate-100 rounded-2xl py-3 font-black">انصراف</button>
+        <button @click="saveProductEdit()" :disabled="saving" class="tap flex-1 bg-blue-600 disabled:bg-slate-300 text-white rounded-2xl py-3 font-black" x-text="saving ? 'در حال ذخیره...' : 'ذخیره'"></button>
+      </div>
+    </section>
+  </div>
+
+  <!-- === مودال: دسته‌بندی === -->
+  <div x-show="editingCategory !== null" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" @click.outside="closeCategory()">
+    <section class="w-full max-w-sm bg-white rounded-3xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-black" x-text="editingCategory && editingCategory.id ? 'ویرایش دسته' : 'دسته‌ی جدید'"></h2>
+        <button @click="closeCategory()" class="text-slate-500 text-xl"><span class="material-symbols-outlined text-xl">close</span></button>
+      </div>
+      <label class="block">
+        <span class="text-xs text-slate-500">نام دسته</span>
+        <input x-model="categoryDraft.name" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold" placeholder="مثلاً نوشیدنی سرد">
+      </label>
+      <label class="block">
+        <span class="text-xs text-slate-500">آیکون / اموجی (اختیاری)</span>
+        <input x-model="categoryDraft.icon" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none" placeholder="🥤">
+      </label>
+      <div class="flex gap-2 pt-2">
+        <button @click="closeCategory()" class="tap flex-1 bg-slate-100 rounded-2xl py-3 font-black">انصراف</button>
+        <button @click="saveCategory()" :disabled="savingCategory" class="tap flex-1 bg-indigo-600 disabled:bg-slate-300 text-white rounded-2xl py-3 font-black" x-text="savingCategory ? 'در حال ذخیره...' : 'ذخیره'"></button>
+      </div>
+    </section>
+  </div>
+
+  <!-- === مودال: مشتری === -->
+  <div x-show="editingCustomer !== null" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" @click.outside="closeCustomer()">
+    <section class="w-full max-w-md bg-white rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h2 class="font-black" x-text="editingCustomer === 'new' ? 'مشتری جدید' : 'ویرایش مشتری'"></h2>
+        <button @click="closeCustomer()" class="text-slate-500 text-xl"><span class="material-symbols-outlined text-xl">close</span></button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button @click="setCustomerType('individual')" class="tap rounded-2xl py-3 font-black" :class="!isCompany() ? 'bg-sky-600 text-white' : 'bg-slate-100'">حقیقی</button>
+        <button @click="setCustomerType('company')" class="tap rounded-2xl py-3 font-black" :class="isCompany() ? 'bg-violet-600 text-white' : 'bg-slate-100'">حقوقی</button>
+      </div>
+
+      <label class="block">
+        <span class="text-xs text-slate-500" x-text="isCompany() ? 'نام شرکت' : 'نام و نام خانوادگی'"></span>
+        <input x-model="customerDraft.name" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+      </label>
+
+      <label class="block">
+        <span class="text-xs text-slate-500">موبایل</span>
+        <input x-model="customerDraft.phone" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold" placeholder="09xxxxxxxxx">
+      </label>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block">
+          <span class="text-xs text-slate-500" x-text="isCompany() ? 'شناسه ملی' : 'کدملی'"></span>
+          <input x-model="customerDraft.national_id" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none">
+        </label>
+        <label class="block" x-show="isCompany()">
+          <span class="text-xs text-slate-500">کد اقتصادی</span>
+          <input x-model="customerDraft.economic_code" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none">
+        </label>
+      </div>
+
+      <label class="block">
+        <span class="text-xs text-slate-500">آدرس</span>
+        <textarea x-model="customerDraft.address" rows="2" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none"></textarea>
+      </label>
+
+      <label class="block">
+        <span class="text-xs text-slate-500">یادداشت</span>
+        <textarea x-model="customerDraft.notes" rows="2" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none"></textarea>
+      </label>
+
+      <label class="block" x-show="editingCustomer === 'new'">
+        <span class="text-xs text-slate-500">کد اشتراک (خالی = صدور خودکار)</span>
+        <input x-model="customerDraft.membership_code" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none">
+      </label>
+      <p x-show="editingCustomer !== 'new' && customerDraft.membership_code" class="text-xs text-slate-400">کد اشتراک فعلی: <span dir="ltr" class="font-bold" x-text="customerDraft.membership_code"></span> — ویرایش کد در دسترس نیست.</p>
+
+      <div class="flex gap-2 pt-2">
+        <button @click="closeCustomer()" class="tap flex-1 bg-slate-100 rounded-2xl py-3 font-black">انصراف</button>
+        <button @click="saveCustomer()" :disabled="savingCustomer" class="tap flex-1 bg-emerald-600 disabled:bg-slate-300 text-white rounded-2xl py-3 font-black" x-text="savingCustomer ? 'در حال ذخیره...' : 'ذخیره'"></button>
+      </div>
+    </section>
+  </div>
+
+  <!-- === مودال: جزئیات سفارش === -->
+  <div x-show="showOrderDetail" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" @click.outside="closeOrderDetail()" @keydown.escape.window="closeOrderDetail()">
+    <section class="w-full max-w-md bg-white rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto" x-show="showOrderDetail">
+      <template x-if="orderDetail">
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-black">سفارش #<span x-text="orderDetail.id"></span></h2>
+            <button @click="closeOrderDetail()" class="text-slate-500 text-xl"><span class="material-symbols-outlined text-xl">close</span></button>
+          </div>
+
+          <div class="space-y-1 text-sm">
+            <div class="text-slate-400" x-text="orderDate(orderDetail)"></div>
+            <div class="font-bold" x-text="customerLine(orderDetail)"></div>
+            <div class="text-slate-500 flex flex-wrap gap-x-2">
+              <span x-show="orderPhone(orderDetail)" dir="ltr" x-text="orderPhone(orderDetail)"></span>
+              <span>• <span x-text="statusLabel(orderDetail.status)"></span></span>
+              <span>• <span x-text="sourceLabel(orderDetail.source)"></span></span>
+            </div>
+            <div x-show="customerAddressFor(orderDetail)" class="text-slate-500 pt-1"><span class="font-bold">آدرس:</span> <span x-text="customerAddressFor(orderDetail)"></span></div>
+          </div>
+
+          <!-- اقلام -->
+          <div class="bg-slate-50 rounded-2xl p-3 space-y-1 text-sm">
+            <template x-for="it in (orderDetail.items || [])" :key="it.id">
+              <div class="flex items-center justify-between gap-2">
+                <span class="min-w-0 truncate"><span x-text="it.name"></span> <span class="text-slate-400" x-text="it.qty + (it.unit ? ' ' + it.unit : '')"></span></span>
+                <span class="shrink-0 text-slate-600" x-text="formatPrice(it.price * it.qty)"></span>
+              </div>
+            </template>
+          </div>
+
+          <!-- خلاصه‌ی پرداخت + مجموع -->
+          <div class="space-y-1 text-sm">
+            <template x-for="row in paymentBreakdown(orderDetail)" :key="row.label">
+              <div class="flex justify-between"><span x-text="row.label"></span><span :class="row.cls" x-text="formatPrice(row.amount)"></span></div>
+            </template>
+          </div>
+          <div class="flex justify-between items-center pt-2 border-t border-slate-200">
+            <span class="font-bold">مجموع</span>
+            <span class="font-black text-blue-600" x-text="formatPrice(orderDetail.total)"></span>
+          </div>
+        </div>
+      </template>
+    </section>
+  </div>
+
+  <!-- === مودال: کاربر جدید === -->
+  <div x-show="showUserModal" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" @click.outside="showUserModal = false" @keydown.escape.window="showUserModal = false">
+    <section class="w-full max-w-sm bg-white rounded-3xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-black">کاربر جدید</h2>
+        <button @click="showUserModal = false" class="text-slate-500 text-xl"><span class="material-symbols-outlined text-xl">close</span></button>
+      </div>
+      <label class="block">
+        <span class="text-xs text-slate-500">نام کاربری</span>
+        <input x-model="userDraft.username" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold" placeholder="مثلاً ali">
+      </label>
+      <label class="block">
+        <span class="text-xs text-slate-500">رمز عبور</span>
+        <input x-model="userDraft.password" type="password" dir="ltr" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold" placeholder="••••••">
+      </label>
+      <label class="block">
+        <span class="text-xs text-slate-500">نقش</span>
+        <select x-model="userDraft.role" class="w-full bg-slate-100 rounded-2xl px-4 py-3 outline-none font-bold">
+          <option value="cashier">صندوق‌دار (فروشنده)</option>
+          <option value="manager">مدیر</option>
+        </select>
+      </label>
+      <div class="flex gap-2 pt-2">
+        <button @click="showUserModal = false" class="tap flex-1 bg-slate-100 rounded-2xl py-3 font-black">انصراف</button>
+        <button @click="saveUser()" :disabled="savingUser" class="tap flex-1 bg-violet-600 disabled:bg-slate-300 text-white rounded-2xl py-3 font-black" x-text="savingUser ? 'در حال ذخیره...' : 'ساخت کاربر'"></button>
+      </div>
+    </section>
+  </div>
+
+  <!-- === انتخاب‌گر تاریخ شمسی (کامپوننت مشترک) === -->
+  <fika-datepicker id="adminDatePicker"></fika-datepicker>
+  <script>
+    document.addEventListener('fika-date-selected', (e) => {
+      const el = document.querySelector('[x-data]');
+      const data = el && el._x_dataStack && el._x_dataStack[0];
+      if (!data) return;
+      const ymd = e.detail.ymd;
+      const dp = data.datePicker;
+      if (dp && dp.target === 'orders') data.setOrdersDate(ymd);
+      else data.setHistoryDate(ymd);
+    });
+  </script>
+
+</body>
+</html>

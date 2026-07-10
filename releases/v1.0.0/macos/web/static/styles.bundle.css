@@ -1,0 +1,50 @@
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('fonts/webfonts/Vazirmatn[wght].woff2') format('woff2 supports variations'),
+       url('fonts/webfonts/Vazirmatn[wght].woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 400;
+  src: url(./MaterialSymbolsOutlined.ttf) format('truetype');
+}
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  vertical-align: middle;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  font-family: ui-rounded, Vazirmatn, system-ui, sans-serif;
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+.tap {
+  touch-action: manipulation;
+}
+
+@media print {
+  body * { visibility: hidden; }
+  .receipt-print, .receipt-print * { visibility: visible; }
+  .receipt-print { position: absolute; inset: 0; width: 100%; max-width: none; }
+  /* دکمه‌های چاپ/بستن و هرچیزی با .no-print موقع چاپ پنهان می‌شوند. */
+  .no-print { display: none !important; }
+  /* هدر لوگو روی کاغذ حاشیه و گردگی اضافی ندارد. */
+  .receipt-print img { display: block; margin: 0 auto; }
+}

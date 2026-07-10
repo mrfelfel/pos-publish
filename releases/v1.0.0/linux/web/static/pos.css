@@ -1,0 +1,21 @@
+body {
+  font-family: ui-rounded, Vazirmatn, system-ui, sans-serif;
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+.tap {
+  touch-action: manipulation;
+}
+
+@media print {
+  body * { visibility: hidden; }
+  .receipt-print, .receipt-print * { visibility: visible; }
+  .receipt-print { position: absolute; inset: 0; width: 100%; max-width: none; }
+  /* دکمه‌های چاپ/بستن و هرچیزی با .no-print موقع چاپ پنهان می‌شوند. */
+  .no-print { display: none !important; }
+  /* هدر لوگو روی کاغذ حاشیه و گردگی اضافی ندارد. */
+  .receipt-print img { display: block; margin: 0 auto; }
+}
